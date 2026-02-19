@@ -4,13 +4,18 @@ from typing import Pattern
 from app.models.signal import ParsedSignal
 
 
+# Valid actions - must be exactly BUY or SELL
+VALID_ACTIONS = {"BUY", "SELL"}
+
 # Pre-compile patterns for performance
+# Action must be BUY or SELL, instrument is 2-10 characters (forex pairs like EURUSD, GBPJPY)
+# Price can be negative (edge case - validated later)
 FIRST_LINE_PATTERN: Pattern = re.compile(
-    r'^(\w+)\s+(\w+)(?:\s*@(\d+\.?\d*))?$',
+    r'^(BUY|SELL)\s+([A-Z]{2,10})(?:\s+@(-?\d+\.?\d*))?$',
     re.IGNORECASE
 )
-SL_PATTERN: Pattern = re.compile(r'^SL[:\s]+(\d+\.?\d*)$', re.IGNORECASE)
-TP_PATTERN: Pattern = re.compile(r'^TP[:\s]+(\d+\.?\d*)$', re.IGNORECASE)
+SL_PATTERN: Pattern = re.compile(r'^SL[:\s]+(-?\d+\.?\d*)$', re.IGNORECASE)
+TP_PATTERN: Pattern = re.compile(r'^TP[:\s]+(-?\d+\.?\d*)$', re.IGNORECASE)
 
 
 class ParseError(Exception):
