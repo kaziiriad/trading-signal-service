@@ -20,6 +20,15 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8080
 
+    # PostgreSQL Database
+    postgres_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/trading_signals"
+    postgres_echo: bool = False
+
+    # MongoDB (Activity Logs)
+    mongo_url: str = "mongodb://localhost:27017"
+    mongo_database: str = "trading_signals"
+    mongo_collection: str = "activity_logs"
+
     # Redis (Celery broker + result backend)
     redis_url: str = "redis://localhost:6379/0"
 

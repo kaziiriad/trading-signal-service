@@ -1,0 +1,209 @@
+"""Database repository layer for CRUD operations."""
+import logging
+from typing import Optional
+
+from sqlalchemy import select, update, delete
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import AccountORM, OrderORM
+from app.models.account import AccountCreate, BrokerAccount
+from app.models.enums import OrderStatus
+from app.models.order import Order
+
+logger = logging.getLogger(__name__)
+
+
+class OrderRepository:
+    """Repository for Order CRUD operations."""
+
+    @staticmethod
+    async def create(db: AsyncSession, order: Order) -> Order:
+        """Create a new order."""
+        order_orm = OrderORM(
+            order_id=order.order_id,
+            signal_id=order.signal_id,
+            user_id=order.user_id,
+            action=order.action,
+            instrument=order.instrument,
+            entry_price=order.entry_price,
+            stop_loss=order.stop_loss,
+            take_profit=order.take_profit,
+            status=order.status,
+            created_at=order.created_at,
+            updated_at=order.updated_at,
+            executed_at=order.executed_at,
+            closed_at=order.closed_at,
+            broker_order_id=order.broker_order_id,
+        )
+        db.add(order_orm)
+        await db.flush()
+        logger.info(f"[DB] Created order {order.order_id}")
+        return order
+
+    @staticmethod
+    async def get_by_id(db: AsyncSession, order_id: str) -> Optional[Order]:
+        """Get an order by ID."""
+        result = await db.execute(
+            select(OrderORM).where(OrderORM.order_id == order_id)
+        )
+        order_orm = result.scalar_one_or_none()
+        if order_orm:
+            return OrderRepository._to_domain(order_orm)
+        return None
+
+    @staticmethod
+    async def get_by_user(db: AsyncSession, user_id: str, limit: int = 100, offset: int = 0) -> list[Order]:
+        """Get all orders for a user."""
+        result = await db.execute(
+            select(OrderORM)
+            .where(OrderORM.user_id == user_id)
+            .order_by(OrderORM.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        orders = result.scalars().all()
+        return [OrderRepository._to_domain(o) for o in orders]
+
+    @staticmethod
+    async def update_status(
+        db: AsyncSession,
+        order_id: str,
+        status: OrderStatus,
+        broker_order_id: Optional[str] = None,
+        error_message: Optional[str] = None,
+    ) -> Optional[Order]:
+        """Update order status."""
+        values = {"status": status}
+        if status == OrderStatus.EXECUTED:
+            values["executed_at"] = OrderORM.executed_at.default.arg  # type: ignore
+        if status == OrderStatus.CLOSED:
+            values["closed_at"] = OrderORM.closed_at.default.arg  # type: ignore
+        if broker_order_id:
+            values["broker_order_id"] = broker_order_id
+        if error_message:
+            values["error_message"] = error_message
+
+        result = await db.execute(
+            update(OrderORM)
+            .where(OrderORM.order_id == order_id)
+            .values(**values)
+            .returning(OrderORM)
+        )
+        order_orm = result.scalar_one_or_none()
+        if order_orm:
+            await db.flush()
+            logger.info(f"[DB] Updated order {order_id} to {status}")
+            return OrderRepository._to_domain(order_orm)
+        return None
+
+    @staticmethod
+    def _to_domain(orm: OrderORM) -> Order:
+        """Convert ORM to domain model."""
+        from app.models.order import Order
+
+        return Order(
+            order_id=orm.order_id,
+            signal_id=orm.signal_id,
+            user_id=orm.user_id,
+            action=orm.action,
+            instrument=orm.instrument,
+            entry_price=orm.entry_price,
+            stop_loss=orm.stop_loss,
+            take_profit=orm.take_profit,
+            status=orm.status,
+            created_at=orm.created_at,
+            updated_at=orm.updated_at,
+            executed_at=orm.executed_at,
+            closed_at=orm.closed_at,
+            broker_order_id=orm.broker_order_id,
+        )
+
+
+class AccountRepository:
+    """Repository for Account CRUD operations."""
+
+    @staticmethod
+    async def create(db: AsyncSession, account_data: AccountCreate) -> BrokerAccount:
+        """Create a new broker account."""
+        account_orm = AccountORM(
+            account_id=account_data.account_id,
+            user_id=account_data.user_id,
+            broker_name=account_data.broker_name,
+            account_number=account_data.account_number,
+            api_key=account_data.api_key,
+        )
+        db.add(account_orm)
+        await db.flush()
+        logger.info(f"[DB] Created account {account_orm.account_id}")
+        return BrokerAccount(
+            account_id=account_orm.account_id,
+            user_id=account_orm.user_id,
+            broker_name=account_orm.broker_name,
+            account_number=account_orm.account_number,
+            api_key=account_orm.api_key,
+            is_active=account_orm.is_active,
+            created_at=account_orm.created_at,
+            updated_at=account_orm.updated_at,
+        )
+
+    @staticmethod
+    async def get_by_id(db: AsyncSession, account_id: str) -> Optional[BrokerAccount]:
+        """Get an account by ID."""
+        result = await db.execute(
+            select(AccountORM).where(AccountORM.account_id == account_id)
+        )
+        account_orm = result.scalar_one_or_none()
+        if account_orm:
+            return AccountRepository._to_domain(account_orm)
+        return None
+
+    @staticmethod
+    async def get_by_user(db: AsyncSession, user_id: str) -> list[BrokerAccount]:
+        """Get all accounts for a user."""
+        result = await db.execute(
+            select(AccountORM)
+            .where(AccountORM.user_id == user_id)
+            .order_by(AccountORM.created_at.desc())
+        )
+        accounts = result.scalars().all()
+        return [AccountRepository._to_domain(a) for a in accounts]
+
+    @staticmethod
+    async def get_active_by_user(db: AsyncSession, user_id: str) -> Optional[BrokerAccount]:
+        """Get the active account for a user."""
+        result = await db.execute(
+            select(AccountORM)
+            .where(AccountORM.user_id == user_id)
+            .where(AccountORM.is_active == True)
+            .order_by(AccountORM.created_at.desc())
+        )
+        account_orm = result.scalar_one_or_none()
+        if account_orm:
+            return AccountRepository._to_domain(account_orm)
+        return None
+
+    @staticmethod
+    async def delete(db: AsyncSession, account_id: str) -> bool:
+        """Delete an account."""
+        result = await db.execute(
+            delete(AccountORM).where(AccountORM.account_id == account_id)
+        )
+        await db.flush()
+        if result.rowcount > 0:
+            logger.info(f"[DB] Deleted account {account_id}")
+            return True
+        return False
+
+    @staticmethod
+    def _to_domain(orm: AccountORM) -> BrokerAccount:
+        """Convert ORM to domain model."""
+        return BrokerAccount(
+            account_id=orm.account_id,
+            user_id=orm.user_id,
+            broker_name=orm.broker_name,
+            account_number=orm.account_number,
+            api_key=orm.api_key,
+            is_active=orm.is_active,
+            created_at=orm.created_at,
+            updated_at=orm.updated_at,
+        )
