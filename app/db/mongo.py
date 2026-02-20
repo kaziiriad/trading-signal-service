@@ -31,7 +31,7 @@ class MongoService:
 
     async def create_indexes(self) -> None:
         """Create indexes for activity logs collection."""
-        if not self.db:
+        if self.db is None:
             return
 
         collection = self.db[settings.mongo_collection]
@@ -71,7 +71,7 @@ class MongoService:
         Returns:
             The inserted document ID
         """
-        if not self.db:
+        if self.db is None:
             await self.connect()
 
         collection = self.db[settings.mongo_collection]
@@ -96,7 +96,7 @@ class MongoService:
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """Get activity logs for a user."""
-        if not self.db:
+        if self.db is None:
             return []
 
         collection = self.db[settings.mongo_collection]
@@ -116,7 +116,7 @@ class MongoService:
         order_id: str,
     ) -> list[dict[str, Any]]:
         """Get activity logs for an order."""
-        if not self.db:
+        if self.db is None:
             return []
 
         collection = self.db[settings.mongo_collection]

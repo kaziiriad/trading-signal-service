@@ -1,7 +1,7 @@
 """Socket.IO service for real-time order updates."""
 import logging
 
-from python_socketio import AsyncServer
+from socketio import AsyncServer
 
 from app.core.config import settings
 from app.models.enums import OrderStatus
@@ -28,8 +28,27 @@ def get_socketio_server() -> AsyncServer:
             ping_timeout=settings.socketio_ping_timeout,
             ping_interval=settings.socketio_ping_interval,
         )
+        _register_event_handlers(sio)
         logger.info("[Socket.IO] Server created")
     return sio
+
+
+def _register_event_handlers(server: AsyncServer) -> None:
+    """Register Socket.IO event handlers."""
+    # TODO: Add additional event handlers here as needed
+    # Examples: error handling, custom events, etc.
+
+    # Register connect/disconnect handlers
+    @server.event
+    async def connect(sid, environ):
+        """Handle client connection."""
+        logger.info(f"[Socket.IO] Client connected: {sid}")
+        return True
+
+    @server.event
+    async def disconnect(sid):
+        """Handle client disconnection."""
+        logger.info(f"[Socket.IO] Client disconnected: {sid}")
 
 
 async def broadcast_order_event(
@@ -77,20 +96,6 @@ async def broadcast_order_event(
     )
 
     logger.info(f"[Socket.IO] Broadcasted {event_type} for order {order_id}")
-
-
-# Socket.IO event handlers
-@sio.event
-async def connect(sid, environ):
-    """Handle client connection."""
-    logger.info(f"[Socket.IO] Client connected: {sid}")
-    return True
-
-
-@sio.event
-async def disconnect(sid):
-    """Handle client disconnection."""
-    logger.info(f"[Socket.IO] Client disconnected: {sid}")
 
 
 # todo: Implement room-based broadcasting for user-specific updates

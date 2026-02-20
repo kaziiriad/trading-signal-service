@@ -9,8 +9,6 @@ services:
     container_name: trading_signal_web
     ports:
       - "8080:8080"
-    volumes:
-      - .:/app
     environment:
       # Application Config
       - HOST=0.0.0.0
@@ -65,8 +63,6 @@ services:
       --max-tasks-per-child=1000
       --time-limit=300
       --soft-time-limit=240
-    volumes:
-      - .:/app
     environment:
       # PostgreSQL
       - POSTGRES_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/trading_signals
