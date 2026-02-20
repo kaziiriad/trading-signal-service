@@ -1,1 +1,0 @@
-- operate on @trading-signal-service/ directory most of the time.
