@@ -1,0 +1,265 @@
+version: '3.8'
+
+services:
+  # ============================================
+  # FastAPI Application
+  # ============================================
+  web_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trading_signal_web
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/app
+    environment:
+      # Application Config
+      - HOST=0.0.0.0
+      - PORT=8080
+      - DEBUG=false
+
+      # PostgreSQL
+      - POSTGRES_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/trading_signals
+      - POSTGRES_ECHO=false
+
+      # MongoDB
+      - MONGO_URL=mongodb://mongo:27017
+      - MONGO_DATABASE=trading_signals
+      - MONGO_COLLECTION=activity_logs
+
+      # Redis (Celery)
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+
+    networks:
+      - trading_network
+    depends_on:
+      - redis
+      - postgres
+      - mongo
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      com.trading-signal.service: "api"
+
+  # ============================================
+  # Celery Worker (Background Tasks)
+  # ============================================
+  celery_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trading_signal_worker
+    # Use --pool=solo for async tasks (avoids event loop issues)
+    command: >
+      uv run celery -A worker.celery_app worker
+      --pool=solo
+      --loglevel=info
+      --hostname=worker1@%h
+      --queues=celery
+      --max-tasks-per-child=1000
+      --time-limit=300
+      --soft-time-limit=240
+    volumes:
+      - .:/app
+    environment:
+      # PostgreSQL
+      - POSTGRES_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/trading_signals
+      - POSTGRES_ECHO=false
+
+      # MongoDB
+      - MONGO_URL=mongodb://mongo:27017
+      - MONGO_DATABASE=trading_signals
+      - MONGO_COLLECTION=activity_logs
+
+      # Redis (Celery)
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+
+    networks:
+      - trading_network
+    depends_on:
+      - redis
+      - postgres
+      - mongo
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "celery", "-A", "worker.celery_app", "inspect", "ping"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    labels:
+      com.trading-signal.service: "worker"
+      com.trading-signal.pool: "solo"
+
+  # ============================================
+  # PostgreSQL Database
+  # ============================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: trading_signal_postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=trading_signals
+      - POSTGRES_INITDB_ARGS=--encoding=UTF8 --lc-collate=C --lc-ctype=C
+    networks:
+      - trading_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # PostgreSQL Performance Tuning
+    command: >
+      postgres
+      -c listen_addresses='*'
+      -c max_connections=200
+      -c shared_buffers=256MB
+      -c effective_cache_size=1GB
+      -c work_mem=4MB
+      -c maintenance_work_mem=64MB
+      -c wal_buffers=16MB
+      -c min_wal_size=1GB
+      -c max_wal_size=4GB
+    labels:
+      com.trading-signal.service: "database"
+
+  # ============================================
+  # MongoDB (Activity Logs)
+  # ============================================
+  mongo:
+    image: mongo:6
+    container_name: trading_signal_mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+    networks:
+      - trading_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    environment:
+      - MONGO_INITDB_DATABASE=trading_signals
+    command: >
+      mongod
+      --wiredTigerCacheSizeGB 0.5
+      --maxConns 200
+    labels:
+      com.trading-signal.service: "mongodb"
+
+  # ============================================
+  # Redis (Celery Broker + Cache)
+  # ============================================
+  redis:
+    image: redis:7-alpine
+    container_name: trading_signal_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - trading_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    command: >
+      redis-server
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+      --save 60 1000
+      --appendonly yes
+      --tcp-keepalive 60
+      --timeout 300
+    labels:
+      com.trading-signal.service: "cache"
+
+  # ============================================
+  # Celery Flower (Monitoring Dashboard)
+  # ============================================
+  celery_flower:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trading_signal_flower
+    command: >
+      uv run celery -A worker.celery_app flower
+      --port=5555
+      --loglevel=info
+      --auto_refresh=True
+      --max_tasks=10000
+      --db=/data/flower.db
+      --url-prefix=flower
+    expose:
+      - "5555"
+    ports:
+      - "5555:5555"
+    volumes:
+      - flower_data:/data
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    networks:
+      - trading_network
+    depends_on:
+      - redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:5555/"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    labels:
+      com.trading-signal.service: "monitoring"
+
+# ============================================
+# NETWORKS
+# ============================================
+networks:
+  trading_network:
+    driver: bridge
+
+# ============================================
+# VOLUMES
+# ============================================
+volumes:
+  postgres_data:
+    driver: local
+
+  mongo_data:
+    driver: local
+
+  mongo_config:
+    driver: local
+
+  redis_data:
+    driver: local
+
+  flower_data:
+    driver: local
