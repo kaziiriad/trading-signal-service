@@ -1,4 +1,5 @@
 """Celery tasks for background signal processing."""
+import asyncio
 import logging
 from datetime import datetime
 
@@ -13,6 +14,7 @@ from app.db.repository import AccountRepository, OrderRepository
 from app.models.enums import OrderStatus
 from app.models.order import Order, WebSocketOrderEvent
 from app.models.signal import SignalCreate
+from app.services.socket_service import broadcast_order_event
 
 logger = logging.getLogger(__name__)
 
@@ -68,14 +70,24 @@ def process_signal_task(
     )
 
     # Run async database operations in sync context
-    import asyncio
-
     async def process():
         async with AsyncSessionLocal() as db:
             try:
                 # Step 1: Create order in database
                 await OrderRepository.create(db, order)
                 logger.info(f"[TASK] Order {order.order_id} created in database")
+
+                # Broadcast order created event (PENDING status)
+                broadcast_order_event(
+                    event_type="order.pending",
+                    order_id=order.order_id,
+                    signal_id=signal_id,
+                    user_id=user_id,
+                    instrument=instrument,
+                    action=action,
+                    status=OrderStatus.PENDING,
+                    entry_price=entry_price,
+                )
 
                 # Step 2: Get user's active broker account
                 account = await AccountRepository.get_active_by_user(db, user_id)
@@ -108,6 +120,19 @@ def process_signal_task(
                         "stop_loss": stop_loss,
                         "take_profit": take_profit,
                     },
+                )
+
+                # Broadcast order executed event
+                broadcast_order_event(
+                    event_type="order.executed",
+                    order_id=order.order_id,
+                    signal_id=signal_id,
+                    user_id=user_id,
+                    instrument=instrument,
+                    action=action,
+                    status=OrderStatus.EXECUTED,
+                    entry_price=entry_price,
+                    broker_order_id=broker_order_id,
                 )
 
                 # Step 6: Schedule status change to CLOSED (simulating trade completion)
@@ -143,6 +168,18 @@ def process_signal_task(
                     metadata={"signal_id": signal_id},
                 )
 
+                # Broadcast order failed event
+                broadcast_order_event(
+                    event_type="order.failed",
+                    order_id=order.order_id,
+                    signal_id=signal_id,
+                    user_id=user_id,
+                    instrument=instrument,
+                    action=action,
+                    status=OrderStatus.FAILED,
+                    entry_price=entry_price,
+                )
+
                 return {
                     "order_id": order.order_id,
                     "status": "failed",
@@ -174,8 +211,6 @@ def close_order_task(order_id: str) -> dict:
     """
     logger.info(f"[TASK] Closing order {order_id}")
 
-    import asyncio
-
     async def close():
         async with AsyncSessionLocal() as db:
             # Get the order
@@ -203,6 +238,19 @@ def close_order_task(order_id: str) -> dict:
                     "stop_loss": order.stop_loss,
                     "take_profit": order.take_profit,
                 },
+            )
+
+            # Broadcast order closed event
+            broadcast_order_event(
+                event_type="order.closed",
+                order_id=order_id,
+                signal_id=order.signal_id or "",
+                user_id=order.user_id,
+                instrument=order.instrument,
+                action=order.action.value,
+                status=OrderStatus.CLOSED,
+                entry_price=order.entry_price,
+                broker_order_id=order.broker_order_id,
             )
 
             return {

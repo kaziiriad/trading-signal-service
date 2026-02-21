@@ -62,4 +62,5 @@ USER appuser
 EXPOSE 8080
 
 # Default command (can be overridden)
-CMD ["uv", "run", "--no-dev", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+# Run from main.py to trigger lifespan and startup logs
+CMD ["uv", "run", "--no-dev", "python", "-m", "app.main"]

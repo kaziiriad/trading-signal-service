@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trading Signal Listener</title>
+    <script src="https://cdn.socket.io/4.8.0/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: #eee;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        header {
+            text-align: center;
+            padding: 30px 0;
+            border-bottom: 1px solid #333;
+            margin-bottom: 20px;
+        }
+
+        h1 {
+            font-size: 2rem;
+            margin-bottom: 10px;
+        }
+
+        .status-bar {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .status-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 20px;
+            font-size: 0.9rem;
+        }
+
+        .status-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #666;
+        }
+
+        .status-indicator.connected {
+            background: #4ade80;
+            box-shadow: 0 0 10px #4ade80;
+        }
+
+        .status-indicator.disconnected {
+            background: #ef4444;
+        }
+
+        .status-indicator.pending {
+            background: #fbbf24;
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        input {
+            padding: 10px 15px;
+            border: 1px solid #444;
+            border-radius: 8px;
+            background: rgba(255,255,255,0.1);
+            color: #fff;
+            font-size: 0.9rem;
+            width: 300px;
+        }
+
+        input::placeholder {
+            color: #888;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            background: #3b82f6;
+            color: #fff;
+            cursor: pointer;
+            font-size: 0.9rem;
+            font-weight: 500;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: #2563eb;
+        }
+
+        button:disabled {
+            background: #444;
+            cursor: not-allowed;
+        }
+
+        .disconnect-btn {
+            background: #ef4444;
+        }
+
+        .disconnect-btn:hover {
+            background: #dc2626;
+        }
+
+        .clear-btn {
+            background: #6b7280;
+        }
+
+        .clear-btn:hover {
+            background: #4b5563;
+        }
+
+        .events-container {
+            background: rgba(0,0,0,0.3);
+            border-radius: 12px;
+            padding: 20px;
+            max-height: 60vh;
+            overflow-y: auto;
+        }
+
+        .events-container::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .events-container::-webkit-scrollbar-track {
+            background: rgba(255,255,255,0.05);
+            border-radius: 4px;
+        }
+
+        .events-container::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.2);
+            border-radius: 4px;
+        }
+
+        .events-container::-webkit-scrollbar-thumb:hover {
+            background: rgba(255,255,255,0.3);
+        }
+
+        .event-card {
+            background: rgba(255,255,255,0.05);
+            border-left: 4px solid;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 10px;
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        .event-card.order-pending {
+            border-color: #fbbf24;
+        }
+
+        .event-card.order-executed {
+            border-color: #4ade80;
+        }
+
+        .event-card.order-closed {
+            border-color: #3b82f6;
+        }
+
+        .event-card.order-failed {
+            border-color: #ef4444;
+        }
+
+        .event-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        .event-type {
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 0.8rem;
+            padding: 4px 10px;
+            border-radius: 4px;
+        }
+
+        .event-type.order-pending {
+            background: rgba(251, 191, 36, 0.2);
+            color: #fbbf24;
+        }
+
+        .event-type.order-executed {
+            background: rgba(74, 222, 128, 0.2);
+            color: #4ade80;
+        }
+
+        .event-type.order-closed {
+            background: rgba(59, 130, 246, 0.2);
+            color: #3b82f6;
+        }
+
+        .event-type.order-failed {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+        }
+
+        .event-time {
+            font-size: 0.8rem;
+            color: #888;
+        }
+
+        .event-details {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 10px;
+            font-size: 0.9rem;
+        }
+
+        .event-detail {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .event-detail-label {
+            font-size: 0.75rem;
+            color: #888;
+            margin-bottom: 2px;
+        }
+
+        .event-detail-value {
+            font-weight: 500;
+        }
+
+        .no-events {
+            text-align: center;
+            color: #666;
+            padding: 40px;
+            font-size: 1.1rem;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #666;
+        }
+
+        .empty-state svg {
+            width: 80px;
+            height: 80px;
+            margin-bottom: 20px;
+            opacity: 0.3;
+        }
+
+        .count {
+            display: inline-block;
+            background: #3b82f6;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 0.8rem;
+            margin-left: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📡 Trading Signal Listener</h1>
+            <div class="status-bar">
+                <div class="status-item">
+                    <div id="connectionIndicator" class="status-indicator pending"></div>
+                    <span id="connectionStatus">Connecting...</span>
+                </div>
+                <div class="status-item">
+                    <span>Events: <span id="eventCount">0</span></span>
+                </div>
+                <div class="status-item">
+                    <span>SID: <span id="sid">-</span></span>
+                </div>
+            </div>
+        </header>
+
+        <div class="controls">
+            <input type="text" id="serverUrl" placeholder="Server URL (default: http://127.0.0.1:8080)" value="http://127.0.0.1:8080">
+            <button id="connectBtn" onclick="connect()">Connect</button>
+            <button id="disconnectBtn" class="disconnect-btn" onclick="disconnect()" disabled>Disconnect</button>
+            <button class="clear-btn" onclick="clearEvents()">Clear Events</button>
+        </div>
+
+        <div class="events-container" id="eventsContainer">
+            <div class="empty-state">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />
+                </svg>
+                <p>Waiting for order updates...</p>
+                <p style="font-size: 0.9rem; margin-top: 10px;">Connect to the server and send a webhook to see events</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let socket;
+        let eventCount = 0;
+        let isConnected = false;
+
+        function updateConnectionStatus(status) {
+            const indicator = document.getElementById('connectionIndicator');
+            const statusText = document.getElementById('connectionStatus');
+            const connectBtn = document.getElementById('connectBtn');
+            const disconnectBtn = document.getElementById('disconnectBtn');
+
+            indicator.className = 'status-indicator ' + status;
+
+            switch(status) {
+                case 'connected':
+                    statusText.textContent = 'Connected';
+                    connectBtn.disabled = true;
+                    disconnectBtn.disabled = false;
+                    isConnected = true;
+                    break;
+                case 'disconnected':
+                    statusText.textContent = 'Disconnected';
+                    connectBtn.disabled = false;
+                    disconnectBtn.disabled = true;
+                    isConnected = false;
+                    break;
+                case 'pending':
+                    statusText.textContent = 'Connecting...';
+                    connectBtn.disabled = true;
+                    disconnectBtn.disabled = true;
+                    break;
+            }
+        }
+
+        function connect() {
+            const serverUrl = document.getElementById('serverUrl').value.trim() || 'http://127.0.0.1:8080';
+
+            updateConnectionStatus('pending');
+
+            socket = io(serverUrl, {
+                path: '/ws',
+                transports: ['websocket', 'polling']
+            });
+
+            socket.on('connect', () => {
+                console.log('Connected to server');
+                document.getElementById('sid').textContent = socket.id.substring(0, 8) + '...';
+                updateConnectionStatus('connected');
+                addSystemMessage('Connected to server');
+            });
+
+            socket.on('disconnect', (reason) => {
+                console.log('Disconnected:', reason);
+                updateConnectionStatus('disconnected');
+                addSystemMessage('Disconnected: ' + reason);
+            });
+
+            socket.on('connect_error', (error) => {
+                console.error('Connection error:', error);
+                updateConnectionStatus('disconnected');
+                addSystemMessage('Connection error: ' + error.message);
+            });
+
+            socket.on('order_update', (data) => {
+                console.log('Order update:', data);
+                addOrderEvent(data);
+            });
+
+            // Test message handler
+            socket.on('message', (data) => {
+                console.log('Message:', data);
+                addSystemMessage('Server message: ' + JSON.stringify(data));
+            });
+        }
+
+        function disconnect() {
+            if (socket) {
+                socket.disconnect();
+                updateConnectionStatus('disconnected');
+                addSystemMessage('Disconnected by user');
+            }
+        }
+
+        function addOrderEvent(data) {
+            eventCount++;
+            document.getElementById('eventCount').textContent = eventCount;
+
+            const container = document.getElementById('eventsContainer');
+
+            // Remove empty state if present
+            const emptyState = container.querySelector('.empty-state');
+            if (emptyState) {
+                emptyState.remove();
+            }
+
+            const eventType = data.type || 'order-update';
+            const eventClass = eventType.replace('.', '-');
+
+            const card = document.createElement('div');
+            card.className = `event-card ${eventClass}`;
+
+            const time = new Date().toLocaleTimeString();
+
+            card.innerHTML = `
+                <div class="event-header">
+                    <span class="event-type ${eventClass}">${eventType}</span>
+                    <span class="event-time">${time}</span>
+                </div>
+                <div class="event-details">
+                    <div class="event-detail">
+                        <span class="event-detail-label">Order ID</span>
+                        <span class="event-detail-value">${data.order_id || '-'}</span>
+                    </div>
+                    <div class="event-detail">
+                        <span class="event-detail-label">Signal ID</span>
+                        <span class="event-detail-value">${data.signal_id || '-'}</span>
+                    </div>
+                    <div class="event-detail">
+                        <span class="event-detail-label">Instrument</span>
+                        <span class="event-detail-value">${data.instrument || '-'}</span>
+                    </div>
+                    <div class="event-detail">
+                        <span class="event-detail-label">Action</span>
+                        <span class="event-detail-value">${data.action || '-'}</span>
+                    </div>
+                    <div class="event-detail">
+                        <span class="event-detail-label">Status</span>
+                        <span class="event-detail-value">${data.status || '-'}</span>
+                    </div>
+                    ${data.entry_price ? `
+                    <div class="event-detail">
+                        <span class="event-detail-label">Entry Price</span>
+                        <span class="event-detail-value">${data.entry_price}</span>
+                    </div>
+                    ` : ''}
+                    ${data.broker_order_id ? `
+                    <div class="event-detail">
+                        <span class="event-detail-label">Broker ID</span>
+                        <span class="event-detail-value">${data.broker_order_id}</span>
+                    </div>
+                    ` : ''}
+                </div>
+            `;
+
+            container.insertBefore(card, container.firstChild);
+        }
+
+        function addSystemMessage(message) {
+            const container = document.getElementById('eventsContainer');
+
+            // Remove empty state if present
+            const emptyState = container.querySelector('.empty-state');
+            if (emptyState) {
+                emptyState.remove();
+            }
+
+            const card = document.createElement('div');
+            card.className = 'event-card';
+            card.style.borderLeftColor = '#888';
+
+            const time = new Date().toLocaleTimeString();
+
+            card.innerHTML = `
+                <div class="event-header">
+                    <span class="event-type" style="background: rgba(128,128,128,0.2); color: #888;">SYSTEM</span>
+                    <span class="event-time">${time}</span>
+                </div>
+                <div style="font-size: 0.9rem; color: #aaa;">${message}</div>
+            `;
+
+            container.insertBefore(card, container.firstChild);
+        }
+
+        function clearEvents() {
+            eventCount = 0;
+            document.getElementById('eventCount').textContent = '0';
+
+            const container = document.getElementById('eventsContainer');
+            container.innerHTML = `
+                <div class="empty-state">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />
+                    </svg>
+                    <p>Waiting for order updates...</p>
+                    <p style="font-size: 0.9rem; margin-top: 10px;">Connect to the server and send a webhook to see events</p>
+                </div>
+            `;
+        }
+
+        // Auto-connect on page load if URL has server parameter
+        window.addEventListener('DOMContentLoaded', () => {
+            const urlParams = new URLSearchParams(window.location.search);
+            const server = urlParams.get('server');
+            const autoConnect = urlParams.get('autoConnect');
+
+            if (server) {
+                document.getElementById('serverUrl').value = server;
+            }
+
+            if (autoConnect === 'true' || autoConnect === '1') {
+                setTimeout(connect, 500);
+            }
+        });
+
+        // Handle Enter key in input
+        document.getElementById('serverUrl').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !isConnected) {
+                connect();
+            }
+        });
+    </script>
+</body>
+</html>

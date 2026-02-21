@@ -233,6 +233,28 @@ services:
       com.trading-signal.service: "monitoring"
 
 # ============================================
+# WebSocket Client Server (Listens to broadcasts)
+# ============================================
+  # ws_client:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile
+  #   container_name: trading_signal_ws_client
+  #   command: >
+  #     uv run --with python-socketio python ws_client_server.py
+  #   environment:
+  #     - SIGNAL_SERVER_URL=http://web_app:8080
+  #     - PYTHONUNBUFFERED=1
+  #   networks:
+  #     - trading_network
+  #   depends_on:
+  #     - web_app
+  #     - redis
+  #   restart: unless-stopped
+  #   labels:
+  #     com.trading-signal.service: "ws-listener"
+
+# ============================================
 # NETWORKS
 # ============================================
 networks:

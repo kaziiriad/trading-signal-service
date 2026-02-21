@@ -125,12 +125,20 @@ class AccountRepository:
     @staticmethod
     async def create(db: AsyncSession, account_data: AccountCreate) -> BrokerAccount:
         """Create a new broker account."""
+        # Generate account_id if not provided
+        if account_data.account_id is None:
+            from uuid import uuid4
+            account_id = str(uuid4())
+        else:
+            account_id = account_data.account_id
+
         account_orm = AccountORM(
-            account_id=account_data.account_id,
+            account_id=account_id,
             user_id=account_data.user_id,
             broker_name=account_data.broker_name,
             account_number=account_data.account_number,
             api_key=account_data.api_key,
+            is_active=account_data.is_active,
         )
         db.add(account_orm)
         await db.flush()

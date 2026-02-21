@@ -22,6 +22,9 @@ class AccountCreate(BaseModel):
     broker_name: str
     account_number: str
     api_key: str
+    # Optional: account_id will be auto-generated if not provided
+    account_id: str | None = None
+    is_active: bool = True
 
 
 class AccountResponse(BaseModel):
