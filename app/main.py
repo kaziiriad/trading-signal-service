@@ -12,7 +12,7 @@ from app.api import webhooks, orders, accounts
 from app.core.config import settings
 from app.db.mongo import mongo_service
 from app.db.database import init_db
-from app.services.socket_service import get_socketio_server
+from app.services.socket_service import get_socketio_server, start_redis_listener
 
 logger = logging.getLogger(__name__)
 
@@ -56,12 +56,21 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"[STARTUP] Database initialization deferred: {e}")
 
+    # Start Redis listener for WebSocket broadcasts (background task)
+    redis_listener_task = asyncio.create_task(start_redis_listener())
+    logger.info("[STARTUP] Redis listener started for WebSocket broadcasts")
+
     logger.info("[STARTUP] All services initialized, ready to accept requests")
 
     yield
 
     # Shutdown
     logger.info("[SHUTDOWN] Closing connections...")
+    redis_listener_task.cancel()
+    try:
+        await redis_listener_task
+    except asyncio.CancelledError:
+        pass
     await mongo_service.disconnect()
     logger.info("[SHUTDOWN] Shutdown complete")
 
