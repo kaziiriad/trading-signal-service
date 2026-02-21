@@ -1,8 +1,10 @@
 """Database repository layer for CRUD operations."""
 import logging
 from typing import Optional
+from datetime import datetime
 
-from sqlalchemy import select, update, delete
+from sqlalchemy import delete, select, update
+from sqlalchemy.sql import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AccountORM, OrderORM
@@ -19,6 +21,7 @@ class OrderRepository:
     @staticmethod
     async def create(db: AsyncSession, order: Order) -> Order:
         """Create a new order."""
+
         order_orm = OrderORM(
             order_id=order.order_id,
             signal_id=order.signal_id,
@@ -29,11 +32,9 @@ class OrderRepository:
             stop_loss=order.stop_loss,
             take_profit=order.take_profit,
             status=order.status,
-            created_at=order.created_at,
-            updated_at=order.updated_at,
-            executed_at=order.executed_at,
-            closed_at=order.closed_at,
             broker_order_id=order.broker_order_id,
+            created_at=datetime.utcnow(),
+            updated_at=datetime.utcnow(),
         )
         db.add(order_orm)
         await db.flush()
@@ -73,15 +74,17 @@ class OrderRepository:
         error_message: Optional[str] = None,
     ) -> Optional[Order]:
         """Update order status."""
-        values = {"status": status}
+        values: dict = {}
         if status == OrderStatus.EXECUTED:
-            values["executed_at"] = OrderORM.executed_at.default.arg  # type: ignore
+            values["executed_at"] = func.now()
         if status == OrderStatus.CLOSED:
-            values["closed_at"] = OrderORM.closed_at.default.arg  # type: ignore
+            values["closed_at"] = func.now()
         if broker_order_id:
             values["broker_order_id"] = broker_order_id
         if error_message:
             values["error_message"] = error_message
+        if values:
+            values["status"] = status
 
         result = await db.execute(
             update(OrderORM)

@@ -71,10 +71,11 @@ class MongoService:
         Returns:
             The inserted document ID
         """
-        if self.db is None:
-            await self.connect()
-
-        collection = self.db[settings.mongo_collection]
+        # Create a new client for each call to work with asyncio.run()
+        # This avoids event loop issues when tasks use asyncio.run()
+        client = AsyncIOMotorClient(settings.mongo_url)
+        db = client[settings.mongo_database]
+        collection = db[settings.mongo_collection]
 
         document = {
             "user_id": user_id,
@@ -85,9 +86,13 @@ class MongoService:
             "created_at": datetime.now(timezone.utc),
         }
 
-        result = await collection.insert_one(document)
-        logger.info(f"[MongoDB] Logged activity: {action} for user {user_id}")
-        return str(result.inserted_id)
+        try:
+            result = await collection.insert_one(document)
+            logger.info(f"[MongoDB] Logged activity: {action} for user {user_id}")
+            return str(result.inserted_id)
+        finally:
+            # Close the client to avoid connection leaks
+            client.close()
 
     async def get_user_activities(
         self,

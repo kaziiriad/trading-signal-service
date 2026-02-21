@@ -135,7 +135,10 @@ def process_signal_task(
                     broker_order_id=broker_order_id,
                 )
 
-                # Step 6: Schedule status change to CLOSED (simulating trade completion)
+                # Step 6: Commit transaction before scheduling next task
+                await db.commit()
+
+                # Step 7: Schedule status change to CLOSED (simulating trade completion)
                 # In production, this would happen when the broker confirms the trade is closed
                 # For now, we'll do it after a delay using another Celery task
                 close_order_task.apply_async(
@@ -180,6 +183,9 @@ def process_signal_task(
                     entry_price=entry_price,
                 )
 
+                # Commit even for failed orders
+                await db.commit()
+
                 return {
                     "order_id": order.order_id,
                     "status": "failed",
@@ -188,6 +194,7 @@ def process_signal_task(
 
             except Exception as e:
                 logger.error(f"[TASK] Error processing signal {signal_id}: {e}")
+                await db.rollback()
                 raise
 
     # Run the async function
@@ -252,6 +259,12 @@ def close_order_task(order_id: str) -> dict:
                 entry_price=order.entry_price,
                 broker_order_id=order.broker_order_id,
             )
+
+            # Commit the changes
+            await db.commit()
+
+            # Small delay to ensure all async operations complete
+            await asyncio.sleep(0.1)
 
             return {
                 "order_id": order_id,

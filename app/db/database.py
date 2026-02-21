@@ -4,16 +4,17 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
-# Create async engine
+# Create async engine with NullPool for Celery worker compatibility
+# NullPool is used because asyncio.run() creates new event loops,
+# and pooled connections get attached to old loops
 engine = create_async_engine(
     settings.postgres_url,
     echo=settings.postgres_echo,
-    pool_pre_ping=True,  # Verify connections before using
-    pool_size=10,
-    max_overflow=20,
+    poolclass=NullPool,  # Disable connection pooling for Celery workers
 )
 
 # Create async session factory
