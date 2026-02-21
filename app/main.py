@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from socketio import ASGIApp
 
-from app.api import webhooks, orders, accounts
+from app.api import webhooks, orders, accounts, analytics
 from app.core.config import settings
 from app.db.mongo import mongo_service
 from app.db.database import init_db
@@ -98,6 +98,7 @@ fastapi_app.add_middleware(
 fastapi_app.include_router(webhooks.router, prefix="/webhook", tags=["Webhooks"])
 fastapi_app.include_router(orders.router, prefix="/orders", tags=["Orders"])
 fastapi_app.include_router(accounts.router, prefix="/accounts", tags=["Accounts"])
+fastapi_app.include_router(analytics.router, prefix="/analytics", tags=["Analytics"])
 
 
 @fastapi_app.get("/health")
@@ -128,6 +129,15 @@ async def ws_listener():
     if html_file.exists():
         return FileResponse(html_file, media_type="text/html")
     return {"error": "Listener page not found"}
+
+
+@fastapi_app.get("/dashboard")
+async def dashboard():
+    """Serve the real-time analytics dashboard."""
+    html_file = PROJECT_ROOT / "static" / "dashboard.html"
+    if html_file.exists():
+        return FileResponse(html_file, media_type="text/html")
+    return {"error": "Dashboard not found"}
 
 
 # ============================================

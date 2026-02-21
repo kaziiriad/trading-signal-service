@@ -1,7 +1,8 @@
 """Celery tasks for background signal processing."""
 import asyncio
 import logging
-from datetime import datetime
+import random
+from datetime import datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,7 +12,7 @@ from app.core.mock_broker import MockBrokerError, execute_order
 from app.db.database import AsyncSessionLocal
 from app.db.mongo import mongo_service
 from app.db.repository import AccountRepository, OrderRepository
-from app.models.enums import OrderStatus
+from app.models.enums import Action, OrderStatus, TradeOutcome
 from app.models.order import Order, WebSocketOrderEvent
 from app.models.signal import SignalCreate
 from app.services.socket_service import broadcast_order_event
@@ -232,6 +233,46 @@ def close_order_task(order_id: str) -> dict:
                 OrderStatus.CLOSED,
             )
 
+            # Simulate trade outcome (WIN/LOSS/PUSH) and calculate profit/loss
+            #
+            # This simulates whether the trade was a winner or loser.
+            # We determine:
+            # 1. Was it a WIN (hit Take Profit), LOSS (hit Stop Loss), or PUSH (breakeven)?
+            # 2. What was the actual profit/loss amount?
+            #
+            # Simulation parameters: 60% win rate, 35% loss rate, 5% push rate
+
+            # Handle None entry_price - use midpoint of SL/TP as mock entry price
+            entry = order.entry_price or (order.stop_loss + order.take_profit) / 2
+
+            # Determine outcome based on weighted random roll
+            roll = random.random()
+            if roll < 0.60:
+                # WIN (60% chance): Hit take profit
+                outcome = TradeOutcome.WIN
+                if order.action == Action.BUY:
+                    profit_loss = order.take_profit - entry
+                else:  # SELL
+                    profit_loss = entry - order.take_profit
+            elif roll < 0.95:
+                # LOSS (35% chance): Hit stop loss
+                outcome = TradeOutcome.LOSS
+                if order.action == Action.BUY:
+                    profit_loss = order.stop_loss - entry  # negative value
+                else:  # SELL
+                    profit_loss = entry - order.stop_loss  # negative value
+            else:
+                # PUSH (5% chance): Breakeven
+                outcome = TradeOutcome.PUSH
+                profit_loss = 0.0
+
+            # Update the order with outcome and profit/loss
+            await OrderRepository.update_outcome(db, order_id, outcome, profit_loss)
+            logger.info(
+                f"[TASK] Order {order_id} closed: {outcome.value} "
+                f"P/L: {profit_loss:.5f}"
+            )
+
             # Log activity to MongoDB
             await mongo_service.log_activity(
                 user_id=order.user_id,
@@ -286,5 +327,5 @@ def health_check_task() -> dict:
     """
     return {
         "status": "healthy",
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }

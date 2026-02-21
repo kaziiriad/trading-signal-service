@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import Action, OrderStatus, WebSocketEventType
+from app.models.enums import Action, OrderStatus, TradeOutcome, WebSocketEventType
 
 
 class OrderCreate(BaseModel):
@@ -33,6 +33,10 @@ class Order(BaseModel):
     executed_at: datetime | None = None
     closed_at: datetime | None = None
     broker_order_id: str | None = None  # Order ID from mock broker
+
+    # Performance analytics
+    outcome: TradeOutcome = TradeOutcome.PENDING
+    profit_loss: float | None = None  # Profit/loss in price units
 
     def mark_executed(self, broker_order_id: str) -> None:
         """Mark order as executed."""
@@ -69,6 +73,8 @@ class OrderResponse(BaseModel):
     executed_at: datetime | None
     closed_at: datetime | None
     broker_order_id: str | None
+    outcome: TradeOutcome | None = None
+    profit_loss: float | None = None
 
 
 class OrderListResponse(BaseModel):

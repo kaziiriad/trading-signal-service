@@ -22,3 +22,11 @@ class WebSocketEventType(str, Enum):
     ORDER_CLOSED = "order.closed"
     ORDER_FAILED = "order.failed"
     ERROR = "error"
+
+
+class TradeOutcome(str, Enum):
+    """Trade outcome for performance analytics."""
+    WIN = "win"
+    LOSS = "loss"
+    PUSH = "push"  # breakeven
+    PENDING = "pending"  # not yet closed

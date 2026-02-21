@@ -6,12 +6,13 @@ from sqlalchemy.dialects.postgresql import ENUM as PgEnum
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
-from app.models.enums import Action, OrderStatus
+from app.models.enums import Action, OrderStatus, TradeOutcome
 
 
 # Create PostgreSQL ENUM types
 ActionEnum = PgEnum(Action, name="action", create_type=True)
 OrderStatusEnum = PgEnum(OrderStatus, name="order_status", create_type=True)
+TradeOutcomeEnum = PgEnum(TradeOutcome, name="trade_outcome", create_type=True)
 
 
 class OrderORM(Base):
@@ -44,6 +45,18 @@ class OrderORM(Base):
 
     # Error details (if failed)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Performance analytics
+    outcome: Mapped[TradeOutcome] = mapped_column(
+        TradeOutcomeEnum,
+        default=TradeOutcome.PENDING,
+        nullable=False,
+        index=True,
+    )
+    profit_loss: Mapped[float | None] = mapped_column(
+        nullable=True,
+        comment="Profit/loss in price units (pips for forex)",
+    )
 
 
 class AccountORM(Base):

@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AccountORM, OrderORM
 from app.models.account import AccountCreate, BrokerAccount
-from app.models.enums import OrderStatus
+from app.models.analytics import TradingStats
+from app.models.enums import OrderStatus, TradeOutcome
 from app.models.order import Order
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,44 @@ class OrderRepository:
         return None
 
     @staticmethod
+    async def update_outcome(
+        db: AsyncSession,
+        order_id: str,
+        outcome: TradeOutcome,
+        profit_loss: Optional[float] = None,
+    ) -> Optional[Order]:
+        """Update order outcome for analytics."""
+        values: dict = {"outcome": outcome}
+        if profit_loss is not None:
+            values["profit_loss"] = profit_loss
+
+        result = await db.execute(
+            update(OrderORM)
+            .where(OrderORM.order_id == order_id)
+            .values(**values)
+            .returning(OrderORM)
+        )
+        order_orm = result.scalar_one_or_none()
+        if order_orm:
+            await db.flush()
+            logger.info(f"[DB] Updated order {order_id} outcome to {outcome}")
+            return OrderRepository._to_domain(order_orm)
+        return None
+
+    @staticmethod
+    async def get_closed_orders(db: AsyncSession, user_id: str) -> list[Order]:
+        """Get all closed orders for a user (for analytics)."""
+        result = await db.execute(
+            select(OrderORM)
+            .where(OrderORM.user_id == user_id)
+            .where(OrderORM.status == OrderStatus.CLOSED)
+            .where(OrderORM.outcome != TradeOutcome.PENDING)
+            .order_by(OrderORM.closed_at.desc())
+        )
+        orders = result.scalars().all()
+        return [OrderRepository._to_domain(o) for o in orders]
+
+    @staticmethod
     def _to_domain(orm: OrderORM) -> Order:
         """Convert ORM to domain model."""
         from app.models.order import Order
@@ -119,6 +158,8 @@ class OrderRepository:
             executed_at=orm.executed_at,
             closed_at=orm.closed_at,
             broker_order_id=orm.broker_order_id,
+            outcome=orm.outcome,
+            profit_loss=orm.profit_loss,
         )
 
 
